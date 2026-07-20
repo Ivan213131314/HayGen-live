@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Afterglow — AI-компаньон",
-  description: "Живой AI-компаньон на базе HeyGen LiveAvatar",
+  title: "Afterglow — локальный 3D AI-компаньон",
+  description: "AI-компаньон с локальным VRM-персонажем, EvoLink и Fish Audio",
 };
 
 export default function RootLayout({

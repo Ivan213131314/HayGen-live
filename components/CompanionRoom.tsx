@@ -1,13 +1,6 @@
 "use client";
 
 import {
-  AgentEventsEnum,
-  LiveAvatarSession,
-  SessionEvent,
-  SessionState,
-  VoiceChatEvent,
-} from "@heygen/liveavatar-web-sdk";
-import {
   Captions,
   ChevronRight,
   CircleStop,
@@ -15,8 +8,6 @@ import {
   Info,
   LoaderCircle,
   MessageCircleMore,
-  Mic,
-  MicOff,
   Phone,
   PhoneOff,
   Send,
@@ -27,14 +18,16 @@ import {
   X,
 } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  LocalVrmAvatar,
+  LocalVrmAvatarHandle,
+} from "./LocalVrmAvatar";
 
 type AppConfig = {
   configured: boolean;
   missing: string[];
-  sandbox: boolean;
   companionName: string;
-  language: string;
-  hasCustomLlm: boolean;
+  voiceConfigured: boolean;
 };
 
 type ChatMessage = {
@@ -46,7 +39,7 @@ type ChatMessage = {
 
 type CallPhase = "idle" | "starting" | "connected" | "ending" | "error";
 
-const DEFAULT_NAME = "Лео";
+const DEFAULT_NAME = "Мия";
 
 function formatDuration(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60)
@@ -63,12 +56,10 @@ function messageId(sender: ChatMessage["sender"]) {
 export function CompanionRoom() {
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [phase, setPhase] = useState<CallPhase>("idle");
-  const [streamReady, setStreamReady] = useState(false);
-  const [micStarted, setMicStarted] = useState(false);
-  const [micMuted, setMicMuted] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [avatarTalking, setAvatarTalking] = useState(false);
-  const [userTalking, setUserTalking] = useState(false);
+  const [thinking, setThinking] = useState(false);
   const [showTranscript, setShowTranscript] = useState(true);
   const [showSetup, setShowSetup] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -76,10 +67,9 @@ export function CompanionRoom() {
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const sessionRef = useRef<LiveAvatarSession | null>(null);
+  const avatarRef = useRef<LocalVrmAvatarHandle>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const cleanupListenersRef = useRef<(() => void) | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const companionName = config?.companionName || DEFAULT_NAME;
   const connected = phase === "connected";
@@ -89,17 +79,15 @@ export function CompanionRoom() {
   );
 
   useEffect(() => {
-    fetch("/api/liveavatar/config", { cache: "no-store" })
+    fetch("/api/companion/config", { cache: "no-store" })
       .then((response) => response.json())
       .then((data: AppConfig) => setConfig(data))
       .catch(() =>
         setConfig({
           configured: false,
-          missing: ["LIVEAVATAR_API_KEY", "LIVEAVATAR_VOICE_ID"],
-          sandbox: true,
+          missing: ["EVOLINK_API_KEY", "FISH_AUDIO_API_KEY"],
           companionName: DEFAULT_NAME,
-          language: "ru",
-          hasCustomLlm: false,
+          voiceConfigured: false,
         }),
       );
   }, []);
@@ -112,110 +100,37 @@ export function CompanionRoom() {
 
     const startedAt = Date.now();
     const interval = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
-    }, 1000);
+      setElapsed(Math.floor((Date.now() - startedAt) / 1_000));
+    }, 1_000);
 
     return () => window.clearInterval(interval);
   }, [connected]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages]);
+  }, [messages, thinking]);
+
+  useEffect(() => {
+    return () => avatarRef.current?.stop();
+  }, []);
 
   const addFinalMessage = useCallback(
     (sender: ChatMessage["sender"], text: string) => {
       const cleanText = text.trim();
       if (!cleanText) return;
 
-      setMessages((current) => {
-        const last = current[current.length - 1];
-        if (
-          last?.sender === sender &&
-          last.text.trim() === cleanText &&
-          Date.now() - last.createdAt < 10_000
-        ) {
-          return current;
-        }
-
-        return [
-          ...current,
-          {
-            id: messageId(sender),
-            sender,
-            text: cleanText,
-            createdAt: Date.now(),
-          },
-        ];
-      });
+      setMessages((current) => [
+        ...current,
+        {
+          id: messageId(sender),
+          sender,
+          text: cleanText,
+          createdAt: Date.now(),
+        },
+      ]);
     },
     [],
   );
-
-  const bindSessionEvents = useCallback(
-    (session: LiveAvatarSession) => {
-      const onStateChanged = (state: SessionState) => {
-        if (state === SessionState.CONNECTED) setPhase("connected");
-        if (state === SessionState.DISCONNECTED) {
-          setPhase("idle");
-          setStreamReady(false);
-          setMicStarted(false);
-          setMicMuted(false);
-          setAvatarTalking(false);
-          setUserTalking(false);
-        }
-      };
-      const onStreamReady = () => setStreamReady(true);
-      const onUserText = (event: { text: string }) =>
-        addFinalMessage("user", event.text);
-      const onAvatarText = (event: { text: string }) =>
-        addFinalMessage("avatar", event.text);
-      const onUserStarted = () => setUserTalking(true);
-      const onUserEnded = () => setUserTalking(false);
-      const onAvatarStarted = () => setAvatarTalking(true);
-      const onAvatarEnded = () => setAvatarTalking(false);
-      const onMuted = () => setMicMuted(true);
-      const onUnmuted = () => setMicMuted(false);
-
-      session.on(SessionEvent.SESSION_STATE_CHANGED, onStateChanged);
-      session.on(SessionEvent.SESSION_STREAM_READY, onStreamReady);
-      session.on(AgentEventsEnum.USER_TRANSCRIPTION, onUserText);
-      session.on(AgentEventsEnum.AVATAR_TRANSCRIPTION, onAvatarText);
-      session.on(AgentEventsEnum.USER_SPEAK_STARTED, onUserStarted);
-      session.on(AgentEventsEnum.USER_SPEAK_ENDED, onUserEnded);
-      session.on(AgentEventsEnum.AVATAR_SPEAK_STARTED, onAvatarStarted);
-      session.on(AgentEventsEnum.AVATAR_SPEAK_ENDED, onAvatarEnded);
-      session.voiceChat.on(VoiceChatEvent.MUTED, onMuted);
-      session.voiceChat.on(VoiceChatEvent.UNMUTED, onUnmuted);
-
-      cleanupListenersRef.current = () => {
-        session.off(SessionEvent.SESSION_STATE_CHANGED, onStateChanged);
-        session.off(SessionEvent.SESSION_STREAM_READY, onStreamReady);
-        session.off(AgentEventsEnum.USER_TRANSCRIPTION, onUserText);
-        session.off(AgentEventsEnum.AVATAR_TRANSCRIPTION, onAvatarText);
-        session.off(AgentEventsEnum.USER_SPEAK_STARTED, onUserStarted);
-        session.off(AgentEventsEnum.USER_SPEAK_ENDED, onUserEnded);
-        session.off(AgentEventsEnum.AVATAR_SPEAK_STARTED, onAvatarStarted);
-        session.off(AgentEventsEnum.AVATAR_SPEAK_ENDED, onAvatarEnded);
-        session.voiceChat.off(VoiceChatEvent.MUTED, onMuted);
-        session.voiceChat.off(VoiceChatEvent.UNMUTED, onUnmuted);
-      };
-    },
-    [addFinalMessage],
-  );
-
-  useEffect(() => {
-    if (streamReady && videoRef.current && sessionRef.current) {
-      sessionRef.current.attach(videoRef.current);
-      videoRef.current.muted = speakerMuted;
-    }
-  }, [speakerMuted, streamReady]);
-
-  useEffect(() => {
-    return () => {
-      cleanupListenersRef.current?.();
-      void sessionRef.current?.stop().catch(() => undefined);
-    };
-  }, []);
 
   const startCall = async () => {
     if (!config?.configured) {
@@ -226,136 +141,94 @@ export function CompanionRoom() {
     setPhase("starting");
     setError(null);
     setMessages([]);
-
-    try {
-      const response = await fetch("/api/liveavatar/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pushToTalk: false }),
-      });
-      const data = (await response.json()) as {
-        sessionToken?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.sessionToken) {
-        throw new Error(data.error || "Не удалось создать сессию.");
-      }
-
-      const session = new LiveAvatarSession(data.sessionToken, {
-        voiceChat: true,
-      });
-      sessionRef.current = session;
-      bindSessionEvents(session);
-      await session.start();
-
-      try {
-        await session.voiceChat.start();
-        setMicStarted(true);
-        setMicMuted(false);
-      } catch {
-        setMicStarted(false);
-        setError(
-          "Аватар подключён, но браузер не дал доступ к микрофону. Можно продолжить текстом.",
-        );
-      }
-    } catch (caughtError) {
-      cleanupListenersRef.current?.();
-      cleanupListenersRef.current = null;
-      sessionRef.current = null;
-      setPhase("error");
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Не удалось начать разговор.",
-      );
-    }
+    await new Promise((resolve) => window.setTimeout(resolve, 320));
+    setPhase("connected");
+    window.setTimeout(() => inputRef.current?.focus(), 80);
   };
 
   const endCall = async () => {
-    const session = sessionRef.current;
-    if (!session) {
-      setPhase("idle");
-      return;
-    }
-
     setPhase("ending");
-    try {
-      if (micStarted) session.voiceChat.stop();
-      await session.stop();
-    } catch {
-      // The room may already be closed by the server.
-    } finally {
-      cleanupListenersRef.current?.();
-      cleanupListenersRef.current = null;
-      sessionRef.current = null;
-      setPhase("idle");
-      setStreamReady(false);
-      setMicStarted(false);
-      setMicMuted(false);
-    }
+    avatarRef.current?.stop();
+    setThinking(false);
+    await new Promise((resolve) => window.setTimeout(resolve, 280));
+    setPhase("idle");
   };
 
-  const toggleMicrophone = async () => {
-    const session = sessionRef.current;
-    if (!session || !connected) return;
-
-    try {
-      if (!micStarted) {
-        await session.voiceChat.start();
-        setMicStarted(true);
-        setMicMuted(false);
-      } else if (micMuted) {
-        await session.voiceChat.unmute();
-      } else {
-        await session.voiceChat.mute();
-      }
-      setError(null);
-    } catch {
-      setError("Не получилось включить микрофон. Проверьте разрешения браузера.");
-    }
-  };
-
-  const toggleSpeaker = () => {
-    const nextMuted = !speakerMuted;
-    setSpeakerMuted(nextMuted);
-    if (videoRef.current) videoRef.current.muted = nextMuted;
-  };
-
-  const interruptAvatar = async () => {
-    try {
-      await sessionRef.current?.interrupt();
-    } catch {
-      setError("Не удалось остановить реплику аватара.");
-    }
-  };
+  const toggleSpeaker = () => setSpeakerMuted((muted) => !muted);
+  const interruptAvatar = () => avatarRef.current?.stop();
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !sessionRef.current || !connected) return;
+    if (!text || !connected || thinking) return;
 
+    if (avatarTalking) avatarRef.current?.stop();
     setDraft("");
     addFinalMessage("user", text);
+    setThinking(true);
+    setError(null);
+
     try {
-      await sessionRef.current.message(text);
-    } catch {
-      setError("Сообщение не отправилось. Попробуйте ещё раз.");
+      const history = [
+        ...messages,
+        {
+          id: messageId("user"),
+          sender: "user" as const,
+          text,
+          createdAt: Date.now(),
+        },
+      ];
+      const response = await fetch("/api/companion/respond", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: history.map((message) => ({
+            role: message.sender === "user" ? "user" : "assistant",
+            content: message.text,
+          })),
+        }),
+      });
+      const payload = (await response.json()) as {
+        reply?: string;
+        audio?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.reply || !payload.audio) {
+        throw new Error(payload.error || "Ответ персонажа не получен.");
+      }
+
+      addFinalMessage("avatar", payload.reply);
+      setThinking(false);
+      void avatarRef.current?.playPcm(payload.audio).catch(() => {
+        setError("Не получилось воспроизвести голос персонажа.");
+      });
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Не удалось получить ответ персонажа.",
+      );
+    } finally {
+      setThinking(false);
+      window.setTimeout(() => inputRef.current?.focus(), 50);
     }
   };
 
   const statusLabel =
     phase === "starting"
-      ? "соединяемся"
+      ? "становится ближе"
       : phase === "ending"
-        ? "завершаем"
-        : connected
-          ? avatarTalking
+        ? "до скорого"
+        : thinking
+          ? "думает о тебе"
+          : avatarTalking
             ? "говорит"
-            : userTalking
-              ? "слушает тебя"
-              : "рядом"
-          : "готов к звонку";
+            : connected
+              ? "рядом"
+              : modelReady
+                ? "ждёт тебя"
+                : "просыпается";
 
   return (
     <main className="app-shell">
@@ -371,7 +244,7 @@ export function CompanionRoom() {
         </a>
         <div className="privacy-pill">
           <ShieldCheck size={14} />
-          <span>Только между вами</span>
+          <span>3D-персонаж работает локально</span>
         </div>
         <button
           className="icon-button subtle-button"
@@ -394,7 +267,7 @@ export function CompanionRoom() {
               </div>
             </div>
             <div className="call-meta">
-              {config?.sandbox && <span className="mode-chip">Sandbox · ~1 мин</span>}
+              <span className="mode-chip">Local 3D · без лимита</span>
               {connected && <span className="timer">{formatDuration(elapsed)}</span>}
               <button
                 className="icon-button"
@@ -412,23 +285,21 @@ export function CompanionRoom() {
               <div className="idle-halo" />
               <div className="idle-orbit orbit-one" />
               <div className="idle-orbit orbit-two" />
-              <div className="idle-heart">
-                <Heart size={34} fill="currentColor" />
-              </div>
             </div>
 
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              className={`avatar-video ${streamReady ? "is-visible" : ""}`}
+            <LocalVrmAvatar
+              ref={avatarRef}
+              active={connected}
+              muted={speakerMuted}
+              onReadyChange={setModelReady}
+              onSpeakingChange={setAvatarTalking}
             />
             <div className="video-vignette" />
             <div className="grain" />
 
             {connected && (
               <div className="live-badge">
-                <span /> LIVE
+                <span /> LOCAL
               </div>
             )}
 
@@ -440,18 +311,18 @@ export function CompanionRoom() {
             )}
 
             {phase === "idle" || phase === "error" ? (
-              <div className="start-state">
+              <div className="start-state local-start-state">
                 <div className="start-kicker">
-                  <Sparkles size={14} /> Вечер начинается здесь
+                  <Sparkles size={14} /> Персонаж уже здесь
                 </div>
-                <h2>Он уже ждёт тебя</h2>
+                <h2>Она ждёт твоего сообщения</h2>
                 <p>
-                  Живой разговор без сценария — говори вслух или напиши, если
-                  хочется начать потише.
+                  Никаких видеосессий и лимитов: модель дышит, моргает и говорит
+                  прямо в твоём браузере.
                 </p>
                 <button className="start-call" type="button" onClick={startCall}>
                   <Phone size={19} fill="currentColor" />
-                  Позвонить {companionName}
+                  Начать разговор
                   <ChevronRight size={18} />
                 </button>
                 {!config?.configured && config !== null && (
@@ -460,7 +331,7 @@ export function CompanionRoom() {
                     type="button"
                     onClick={() => setShowSetup(true)}
                   >
-                    Сначала подключить LiveAvatar
+                    Сначала добавить ключи EvoLink и Fish Audio
                   </button>
                 )}
               </div>
@@ -471,23 +342,14 @@ export function CompanionRoom() {
                 <LoaderCircle size={30} className="spin" />
                 <strong>
                   {phase === "starting"
-                    ? `${companionName} подключается…`
-                    : "Сохраняем этот момент…"}
+                    ? `${companionName} уже рядом…`
+                    : "До скорого…"}
                 </strong>
-                <span>Обычно это занимает несколько секунд</span>
               </div>
             )}
 
             {connected && (
               <div className="call-controls">
-                <button
-                  type="button"
-                  className={`control-button ${micMuted || !micStarted ? "muted" : ""}`}
-                  onClick={toggleMicrophone}
-                  aria-label={micMuted ? "Включить микрофон" : "Выключить микрофон"}
-                >
-                  {micMuted || !micStarted ? <MicOff size={21} /> : <Mic size={21} />}
-                </button>
                 <button
                   type="button"
                   className={`control-button ${speakerMuted ? "muted" : ""}`}
@@ -531,9 +393,9 @@ export function CompanionRoom() {
               <Captions size={15} /> Субтитры включены
             </span>
             <span className="footnote-center">
-              {connected ? "Можно перебить — он услышит" : "Камера не требуется"}
+              {connected ? "Напиши ей что-нибудь" : "Камера не требуется"}
             </span>
-            <span>{config?.hasCustomLlm ? "Ваша LLM" : "LiveAvatar Full"}</span>
+            <span>EvoLink · Fish · Local VRM</span>
           </div>
         </div>
 
@@ -561,10 +423,7 @@ export function CompanionRoom() {
                     <MessageCircleMore size={23} />
                   </div>
                   <h3>Здесь появятся ваши слова</h3>
-                  <p>
-                    Начни со «Как прошёл твой день?» — дальше разговор найдёт
-                    свой ритм.
-                  </p>
+                  <p>Начни с простого сообщения — дальше разговор найдёт свой ритм.</p>
                 </div>
               ) : (
                 messages.map((message) => (
@@ -579,25 +438,42 @@ export function CompanionRoom() {
                   </div>
                 ))
               )}
+              {thinking && (
+                <div className="thinking-row" aria-label={`${companionName} печатает`}>
+                  <i /> <i /> <i />
+                </div>
+              )}
               <div ref={chatEndRef} />
             </div>
 
             <form className="chat-composer" onSubmit={sendMessage}>
               <input
+                ref={inputRef}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder={connected ? `Написать ${companionName}…` : "Сначала начните звонок"}
-                disabled={!connected}
+                placeholder={
+                  connected
+                    ? thinking
+                      ? `${companionName} думает…`
+                      : `Написать ${companionName}…`
+                    : "Сначала начните разговор"
+                }
+                disabled={!connected || thinking}
+                maxLength={2_000}
                 aria-label="Сообщение"
               />
-              <button type="submit" disabled={!connected || !draft.trim()} aria-label="Отправить">
-                <Send size={18} />
+              <button
+                type="submit"
+                disabled={!connected || thinking || !draft.trim()}
+                aria-label="Отправить"
+              >
+                {thinking ? <LoaderCircle className="spin" size={18} /> : <Send size={18} />}
               </button>
             </form>
 
             <div className="chat-privacy">
               <ShieldCheck size={14} />
-              <span>API-ключ остаётся только на сервере</span>
+              <span>3D-модель и анимация остаются в браузере</span>
             </div>
           </aside>
         )}
@@ -623,26 +499,33 @@ export function CompanionRoom() {
             <span className="modal-icon">
               <Sparkles size={21} />
             </span>
-            <span className="eyebrow">подключение</span>
-            <h2 id="setup-title">LiveAvatar почти готов</h2>
+            <span className="eyebrow">локальный персонаж</span>
+            <h2 id="setup-title">HeyGen больше не нужен</h2>
             <p>
-              Скопируйте <code>.env.example</code> в <code>.env.local</code> и
-              добавьте ключ LiveAvatar и ID голоса. Ключ никогда не попадает в браузер.
+              3D-модель загружается из проекта и работает прямо в браузере.
+              В <code>.env</code> нужны только ключи генерации ответа и голоса.
             </p>
 
             <div className="setup-status">
               <div>
-                <span className={`check-dot ${config?.configured ? "done" : ""}`} />
-                API и голос
+                <span className={`check-dot ${modelReady ? "done" : ""}`} />
+                Локальная VRM-модель
               </div>
-              <strong>{config?.configured ? "готово" : "нужна настройка"}</strong>
+              <strong>{modelReady ? "готова" : "загружается"}</strong>
             </div>
             <div className="setup-status">
               <div>
-                <span className={`check-dot ${config?.hasCustomLlm ? "done" : ""}`} />
-                Ваша LLM
+                <span className={`check-dot ${config?.configured ? "done" : ""}`} />
+                EvoLink и Fish Audio
               </div>
-              <strong>{config?.hasCustomLlm ? "подключена" : "опционально"}</strong>
+              <strong>{config?.configured ? "готовы" : "нужна настройка"}</strong>
+            </div>
+            <div className="setup-status">
+              <div>
+                <span className={`check-dot ${config?.voiceConfigured ? "done" : ""}`} />
+                Голос персонажа
+              </div>
+              <strong>{config?.voiceConfigured ? "выбран" : "голос по умолчанию"}</strong>
             </div>
             {config?.missing?.length ? (
               <div className="missing-vars">
@@ -650,7 +533,7 @@ export function CompanionRoom() {
               </div>
             ) : null}
             <p className="modal-note">
-              В sandbox сессия бесплатна, но длится около минуты и использует тестового аватара Wayne.
+              У локального аватара нет лимита длительности сессии и тарификации за минуты.
             </p>
             <button className="modal-action" type="button" onClick={() => setShowSetup(false)}>
               Понятно
