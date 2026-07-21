@@ -22,6 +22,7 @@ import {
   LocalVrmAvatar,
   LocalVrmAvatarHandle,
 } from "./LocalVrmAvatar";
+import type { AvatarPerformance } from "@/lib/avatarPerformance";
 
 type AppConfig = {
   configured: boolean;
@@ -66,6 +67,7 @@ export function CompanionRoom() {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [avatarDebug, setAvatarDebug] = useState(false);
 
   const avatarRef = useRef<LocalVrmAvatarHandle>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -77,6 +79,10 @@ export function CompanionRoom() {
     () => [...messages].reverse().find((message) => message.sender === "avatar"),
     [messages],
   );
+
+  useEffect(() => {
+    setAvatarDebug(new URLSearchParams(window.location.search).has("avatarDebug"));
+  }, []);
 
   useEffect(() => {
     fetch("/api/companion/config", { cache: "no-store" })
@@ -191,6 +197,7 @@ export function CompanionRoom() {
       const payload = (await response.json()) as {
         reply?: string;
         audio?: string;
+        performance?: AvatarPerformance;
         error?: string;
       };
 
@@ -199,6 +206,9 @@ export function CompanionRoom() {
       }
 
       addFinalMessage("avatar", payload.reply);
+      if (payload.performance) {
+        avatarRef.current?.setPerformance(payload.performance);
+      }
       setThinking(false);
       void avatarRef.current?.playPcm(payload.audio).catch(() => {
         setError("Не получилось воспроизвести голос персонажа.");
@@ -215,6 +225,18 @@ export function CompanionRoom() {
     }
   };
 
+  const testAvatarPerformance = (
+    emotion: AvatarPerformance["emotion"],
+    action?: AvatarPerformance["actions"][number]["id"],
+  ) => {
+    avatarRef.current?.setPerformance({
+      emotion,
+      intensity: 1,
+      actions: action
+        ? [{ id: action, timing: "before_speech", intensity: 1 }]
+        : [],
+    });
+  };
   const statusLabel =
     phase === "starting"
       ? "становится ближе"
@@ -294,6 +316,27 @@ export function CompanionRoom() {
               onReadyChange={setModelReady}
               onSpeakingChange={setAvatarTalking}
             />
+            {avatarDebug && (
+              <div
+                className="avatar-debug-panel"
+                aria-label="Avatar animation tests"
+                style={{
+                  position: "absolute",
+                  zIndex: 40,
+                  left: 16,
+                  bottom: 16,
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  maxWidth: "70%",
+                }}
+              >
+                <button type="button" onClick={() => testAvatarPerformance("delighted")}>Test smile</button>
+                <button type="button" onClick={() => testAvatarPerformance("sad")}>Test sad</button>
+                <button type="button" onClick={() => testAvatarPerformance("happy", "wave")}>Test wave</button>
+                <button type="button" onClick={() => testAvatarPerformance("surprised", "nod_yes")}>Test nod</button>
+              </div>
+            )}
             <div className="video-vignette" />
             <div className="grain" />
 

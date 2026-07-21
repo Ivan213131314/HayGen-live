@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeVoiceLine, stripEmotionTags } from "@/lib/sanitizeVoiceLine";
+import {
+  buildAvatarPerformancePrompt,
+  normalizeAvatarPerformance,
+  type AvatarPerformance,
+} from "@/lib/avatarPerformance";
 
 type ClientMessage = {
   role: "user" | "assistant";
@@ -249,6 +254,49 @@ I want to show you how bad I’ve been today
 `;
 }
 
+type CompanionTurn = {
+  text: string;
+  performance: AvatarPerformance;
+};
+
+function parseCompanionTurn(rawReply: string): CompanionTurn {
+  const trimmed = rawReply
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  const objectStart = trimmed.indexOf("{");
+  const objectEnd = trimmed.lastIndexOf("}");
+
+  if (objectStart >= 0 && objectEnd > objectStart) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(objectStart, objectEnd + 1)) as {
+        text?: unknown;
+        reply?: unknown;
+        content?: unknown;
+        emotion?: unknown;
+        intensity?: unknown;
+        actions?: unknown;
+      };
+      const text = [parsed.text, parsed.reply, parsed.content].find(
+        (value): value is string =>
+          typeof value === "string" && value.trim().length > 0,
+      );
+      if (text) {
+        return {
+          text: text.trim(),
+          performance: normalizeAvatarPerformance(parsed),
+        };
+      }
+    } catch {
+      // Some EvoLink models occasionally ignore the JSON envelope. Plain text is safe.
+    }
+  }
+
+  return {
+    text: trimmed,
+    performance: normalizeAvatarPerformance(undefined),
+  };
+}
 function normalizeHistory(input: ClientMessage[]) {
   return input
     .filter(
@@ -283,12 +331,13 @@ async function getEvoLinkReply(messages: ClientMessage[], name: string) {
         { role: "system", content: buildSystemPrompt(name) },
         ...messages,
         { role: "system", content: buildSextingDirective() },
+        { role: "system", content: buildAvatarPerformancePrompt() },
       ],
       temperature: 0.88,
       ...(isDeepSeekV4
         ? { thinking: { type: "disabled" } }
         : { top_p: 0.92 }),
-      max_tokens: 320,
+      max_tokens: 420,
       stream: false,
     }),
     cache: "no-store",
@@ -318,7 +367,7 @@ async function getEvoLinkReply(messages: ClientMessage[], name: string) {
     });
     throw new Error("EvoLink не вернул финальный текст ответа.");
   }
-  return reply;
+  return parseCompanionTurn(reply);
 }
 
 async function synthesizePcm(text: string) {
@@ -368,15 +417,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const rawReply = await getEvoLinkReply(
+    const turn = await getEvoLinkReply(
       messages,
       process.env.COMPANION_NAME || "Мия",
     );
-    const voiceLine = sanitizeVoiceLine(rawReply);
+    const voiceLine = sanitizeVoiceLine(turn.text);
     if (!voiceLine) throw new Error("Ответ не содержит текста для озвучивания.");
 
     const audio = await synthesizePcm(voiceLine);
-    return NextResponse.json({ reply: stripEmotionTags(voiceLine), audio });
+    return NextResponse.json({
+      reply: stripEmotionTags(voiceLine),
+      audio,
+      performance: turn.performance,
+    });
   } catch (error) {
     console.error("Companion pipeline failed", error);
     return NextResponse.json(

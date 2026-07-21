@@ -130,3 +130,20 @@
     animation: none;
   }
 }
+
+.avatar-debug-panel button {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(22, 14, 22, 0.82);
+  color: rgba(255, 255, 255, 0.92);
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+.avatar-debug-panel button:hover {
+  border-color: rgba(222, 105, 139, 0.72);
+  background: rgba(90, 37, 56, 0.88);
+}
