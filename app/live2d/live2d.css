@@ -1,0 +1,218 @@
+.live2d-viewer-page {
+  min-height: 100vh;
+  padding: 24px;
+  color: #f7f2ee;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(117, 51, 68, 0.3), transparent 34rem),
+    radial-gradient(circle at 90% 90%, rgba(67, 51, 89, 0.28), transparent 34rem),
+    #0c090e;
+}
+
+.live2d-viewer-card {
+  width: min(1380px, 100%);
+  min-height: calc(100vh - 48px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 26px;
+  background: rgba(20, 17, 22, 0.78);
+  box-shadow: 0 30px 100px rgba(0, 0, 0, 0.45);
+}
+
+.live2d-viewer-stage {
+  position: relative;
+  min-height: 720px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(126, 69, 84, 0.3), transparent 34%),
+    linear-gradient(160deg, #1b1218, #0f0b12 70%, #19101a);
+}
+
+.live2d-viewer-stage::before {
+  content: "";
+  position: absolute;
+  inset: 10% 14%;
+  border: 1px solid rgba(233, 174, 185, 0.12);
+  border-radius: 50%;
+  box-shadow: 0 0 100px rgba(177, 82, 105, 0.2), inset 0 0 70px rgba(177, 82, 105, 0.1);
+  pointer-events: none;
+}
+
+.live2d-avatar,
+.live2d-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.live2d-canvas-wrap {
+  z-index: 1;
+}
+
+.live2d-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.local-avatar-status {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  left: 50%;
+  max-width: calc(100% - 48px);
+  padding: 10px 14px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: #bdb1b5;
+  background: rgba(19, 14, 20, 0.72);
+  font-size: 12px;
+  text-align: center;
+  backdrop-filter: blur(14px);
+}
+
+.local-avatar-status.is-error {
+  color: #f1bbc3;
+  border-color: rgba(224, 113, 130, 0.28);
+}
+
+.live2d-viewer-badge {
+  position: absolute;
+  z-index: 5;
+  top: 20px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: #d7cdd0;
+  background: rgba(13, 10, 15, 0.62);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(14px);
+}
+
+.live2d-viewer-badge span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7a7076;
+}
+
+.live2d-viewer-badge span.is-ready {
+  background: #86c9a4;
+  box-shadow: 0 0 12px rgba(134, 201, 164, 0.55);
+}
+
+.live2d-viewer-controls {
+  padding: 32px 28px;
+  overflow-y: auto;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 12, 17, 0.74);
+}
+
+.live2d-viewer-eyebrow {
+  color: #c98491;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.live2d-viewer-controls h1 {
+  margin: 10px 0 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 34px;
+  font-weight: 400;
+  letter-spacing: -0.045em;
+}
+
+.live2d-viewer-controls p {
+  margin: 0;
+  color: #9e9398;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.live2d-control-group {
+  margin-top: 28px;
+}
+
+.live2d-control-group h2 {
+  margin: 0 0 10px;
+  color: #c7b9bd;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.live2d-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.live2d-control-row button {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 9px;
+  color: #e5dadd;
+  background: rgba(255, 255, 255, 0.045);
+  font-size: 11px;
+  cursor: pointer;
+  transition: 160ms ease;
+}
+
+.live2d-control-row button:hover:not(:disabled) {
+  border-color: rgba(224, 132, 148, 0.5);
+  background: rgba(130, 54, 70, 0.35);
+  transform: translateY(-1px);
+}
+
+.live2d-control-row button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.live2d-back-link {
+  display: inline-block;
+  margin-top: 34px;
+  color: #c88995;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.live2d-back-link:hover {
+  color: #f0abb3;
+}
+
+@media (max-width: 900px) {
+  .live2d-viewer-page {
+    padding: 0;
+  }
+
+  .live2d-viewer-card {
+    min-height: 100vh;
+    grid-template-columns: 1fr;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .live2d-viewer-stage {
+    min-height: 62vh;
+  }
+
+  .live2d-viewer-controls {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-left: 0;
+  }
+}
